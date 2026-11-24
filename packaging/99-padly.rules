@@ -1,0 +1,9 @@
+# Padly Linux udev rules for virtual gamepad, mouse, and keyboard access.
+#
+# Grants access to /dev/uinput and /dev/uhid to the currently active logged-in
+# desktop user via systemd-logind ACLs (TAG+="uaccess") without requiring
+# membership in the 'input' group.
+# Fallback to GROUP="input" with MODE="0660" for headless or non-systemd sessions.
+
+KERNEL=="uinput", SUBSYSTEM=="misc", TAG+="uaccess", GROUP="input", MODE="0660", OPTIONS+="static_node=uinput"
+KERNEL=="uhid", SUBSYSTEM=="misc", TAG+="uaccess", GROUP="input", MODE="0660"

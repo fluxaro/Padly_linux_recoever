@@ -1,0 +1,89 @@
+{
+  "$schema": "https://schema.tauri.app/config/2",
+  "productName": "Padly",
+  "version": "0.1.0",
+  "identifier": "com.fluxaro.padly",
+  "build": {
+    "beforeDevCommand": "npm run dev",
+    "devUrl": "http://localhost:1420",
+    "beforeBuildCommand": "npm run build",
+    "frontendDist": "../dist"
+  },
+  "app": {
+    "windows": [
+      {
+        "title": "Padly",
+        "width": 960,
+        "height": 640,
+        "minWidth": 900,
+        "minHeight": 600,
+        "visible": true
+      }
+    ],
+    "security": {
+      "csp": null
+    }
+  },
+  "bundle": {
+    "active": true,
+    "targets": [
+      "deb",
+      "appimage",
+      "rpm"
+    ],
+    "category": "Game",
+    "shortDescription": "Low-latency virtual gamepad receiver for phone controllers",
+    "longDescription": "Turn your phone into a low-latency virtual gamepad, mouse, and keyboard for PC gaming over Wi-Fi, USB, and Bluetooth.",
+    "icon": [
+      "icons/32x32.png",
+      "icons/128x128.png",
+      "icons/128x128@2x.png",
+      "icons/icon.icns",
+      "icons/icon.ico"
+    ],
+    "linux": {
+      "deb": {
+        "depends": [
+          "libwebkit2gtk-4.1-0",
+          "libgtk-3-0",
+          "libayatana-appindicator3-1",
+          "libudev1",
+          "libdbus-1-3",
+          "bluez",
+          "wireplumber | pulseaudio-utils"
+        ],
+        "section": "games",
+        "priority": "optional",
+        "postInstallScript": "../packaging/postinst.sh",
+        "preRemoveScript": "../packaging/prerm.sh",
+        "files": {
+          "/etc/udev/rules.d/99-padly.rules": "../packaging/99-padly.rules",
+          "/etc/modules-load.d/padly.conf": "../packaging/padly-modules.conf",
+          "/usr/lib/systemd/user/padly.service": "../packaging/padly.service"
+        }
+      },
+      "rpm": {
+        "depends": [
+          "webkit2gtk4.1",
+          "gtk3",
+          "libayatana-appindicator",
+          "systemd-libs",
+          "dbus-libs",
+          "bluez",
+          "wireplumber"
+        ],
+        "release": "1",
+        "postInstallScript": "../packaging/postinst.sh",
+        "preRemoveScript": "../packaging/prerm.sh",
+        "files": {
+          "/etc/udev/rules.d/99-padly.rules": "../packaging/99-padly.rules",
+          "/etc/modules-load.d/padly.conf": "../packaging/padly-modules.conf",
+          "/usr/lib/systemd/user/padly.service": "../packaging/padly.service"
+        }
+      },
+      "appimage": {
+        "bundleMediaFramework": false
+      }
+    }
+  }
+}

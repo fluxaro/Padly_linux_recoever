@@ -1,0 +1,19 @@
+[Unit]
+Description=Padly Virtual Gamepad Receiver (Headless Mode)
+Documentation=https://github.com/fluxaro/padly-desktop
+After=network.target sound.target
+
+[Service]
+Type=simple
+ExecStart=/usr/bin/padly-desktop --headless
+Restart=on-failure
+RestartSec=5s
+
+# Process security hardening
+NoNewPrivileges=true
+ProtectSystem=strict
+ProtectHome=read-only
+ReadWritePaths=%h/.config/padly
+
+[Install]
+WantedBy=default.target

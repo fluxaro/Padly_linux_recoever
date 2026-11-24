@@ -1,0 +1,49 @@
+[package]
+name = "padly"
+version = "0.1.0"
+description = "Padly PC Receiver"
+authors = ["you"]
+edition = "2024"
+
+# See more keys and their definitions at https://doc.rust-lang.org/cargo/reference/manifest.html
+
+[lib]
+name = "padly_lib"
+crate-type = ["staticlib", "cdylib", "rlib"]
+
+[[bin]]
+name = "padly"
+path = "src/main.rs"
+
+[build-dependencies]
+tauri-build = { version = "2", features = [] }
+
+[dependencies]
+tauri = { version = "2", features = ["tray-icon"] }
+tauri-plugin-opener = "2"
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+tokio = { version = "1.54.1", features = ["full"] }
+anyhow = "1.0.105"
+thiserror = "2.0.21"
+tracing = "0.1.44"
+tracing-subscriber = { version = "0.3.23", features = ["env-filter"] }
+chacha20poly1305 = "0.11.0"
+hkdf = "0.13.0"
+sha2 = "0.11.1"
+rand = "0.8.5"
+libc = "0.2"
+base64 = "0.23.1"
+qrcode = { version = "0.15.0", default-features = false, features = ["svg"] }
+dirs = "6.0"
+mdns-sd = "0.22.0"
+zeroize = { version = "1.9.2", features = ["derive"] }
+
+
+
+
+
+[target.'cfg(target_os = "linux")'.dependencies]
+bluer = { version = "0.17.4", features = ["bluetoothd", "rfcomm"] }
+evdev = "0.13.2"
+uhid-virt = "0.0.8"

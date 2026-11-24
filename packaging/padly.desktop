@@ -1,0 +1,12 @@
+[Desktop Entry]
+Type=Application
+Name=Padly
+GenericName=Virtual Gamepad Receiver
+Comment=Turn your phone into a low-latency virtual gamepad, mouse, and keyboard
+Exec=padly %U
+Icon=padly
+Terminal=false
+Categories=Game;Utility;
+Keywords=gamepad;controller;xbox;playstation;joystick;mouse;keyboard;remote;
+StartupNotify=true
+StartupWMClass=Padly
