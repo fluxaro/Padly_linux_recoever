@@ -5,5 +5,10 @@
 //! - "v1.1 additions": Watchdog rules and SYSTEM / PC_INFO messages
 
 pub mod session;
+#[cfg(target_os = "linux")]
 pub mod system;
+#[cfg(target_os = "windows")]
+pub mod windows_system;
+#[cfg(target_os = "windows")]
+pub use windows_system as system;
 pub mod watchdog;

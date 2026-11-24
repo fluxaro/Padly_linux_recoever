@@ -186,6 +186,21 @@ impl<R: PairingRegistry> SessionManager<R> {
                                     }
                                 }
                             }
+                            #[cfg(target_os = "windows")]
+                            {
+                                match kind {
+                                    TargetKind::Xbox360 => {
+                                        if let Ok(t) = crate::target::windows_vigem::WindowsXbox360Target::new() {
+                                            self.set_target(kind, Box::new(t));
+                                        }
+                                    }
+                                    TargetKind::DualShock4 => {
+                                        if let Ok(t) = crate::target::windows_vigem::WindowsDualShock4Target::new() {
+                                            self.set_target(kind, Box::new(t));
+                                        }
+                                    }
+                                }
+                            }
                         }
                         SessionCommand::Disconnect => {
                             if active_session.take().is_some() {

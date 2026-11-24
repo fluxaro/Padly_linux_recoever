@@ -285,48 +285,65 @@ pub async fn open_firewall_help(state: State<'_, AppState>) -> Result<FirewallRe
 
 #[tauri::command]
 pub async fn get_diagnostics() -> Result<DiagnosticChecks, String> {
-    let uinput_writable = std::fs::OpenOptions::new()
-        .write(true)
-        .open("/dev/uinput")
-        .is_ok();
-    let uhid_writable = std::fs::OpenOptions::new()
-        .write(true)
-        .open("/dev/uhid")
-        .is_ok();
-    let udev_rule_exists = std::path::Path::new("/etc/udev/rules.d/99-padly.rules").exists();
-    let modules_load_exists = std::path::Path::new("/etc/modules-load.d/padly.conf").exists();
+    #[cfg(target_os = "windows")]
+    {
+        let vigem_installed = crate::target::windows_vigem::is_vigem_installed();
+        Ok(DiagnosticChecks {
+            uinput_writable: vigem_installed,
+            uhid_writable: vigem_installed,
+            in_input_group: true,
+            udev_rule_exists: true,
+            modules_load_exists: true,
+            bluetooth_active: false,
+            os_name: "Windows".into(),
+            session_type: "Desktop".into(),
+        })
+    }
+    #[cfg(not(target_os = "windows"))]
+    {
+        let uinput_writable = std::fs::OpenOptions::new()
+            .write(true)
+            .open("/dev/uinput")
+            .is_ok();
+        let uhid_writable = std::fs::OpenOptions::new()
+            .write(true)
+            .open("/dev/uhid")
+            .is_ok();
+        let udev_rule_exists = std::path::Path::new("/etc/udev/rules.d/99-padly.rules").exists();
+        let modules_load_exists = std::path::Path::new("/etc/modules-load.d/padly.conf").exists();
 
-    let groups_out = std::process::Command::new("groups")
-        .output()
-        .map(|o| String::from_utf8_lossy(&o.stdout).to_string())
-        .unwrap_or_default();
-    let in_input_group = groups_out.contains("input");
+        let groups_out = std::process::Command::new("groups")
+            .output()
+            .map(|o| String::from_utf8_lossy(&o.stdout).to_string())
+            .unwrap_or_default();
+        let in_input_group = groups_out.contains("input");
 
-    let bt_status = std::process::Command::new("systemctl")
-        .args(["is-active", "--quiet", "bluetooth"])
-        .status()
-        .map(|s| s.success())
-        .unwrap_or(false);
+        let bt_status = std::process::Command::new("systemctl")
+            .args(["is-active", "--quiet", "bluetooth"])
+            .status()
+            .map(|s| s.success())
+            .unwrap_or(false);
 
-    let os_name = std::fs::read_to_string("/etc/os-release")
-        .unwrap_or_default()
-        .lines()
-        .find(|l| l.starts_with("PRETTY_NAME="))
-        .map(|l| l.replace("PRETTY_NAME=", "").replace('"', ""))
-        .unwrap_or_else(|| "Linux".into());
+        let os_name = std::fs::read_to_string("/etc/os-release")
+            .unwrap_or_default()
+            .lines()
+            .find(|l| l.starts_with("PRETTY_NAME="))
+            .map(|l| l.replace("PRETTY_NAME=", "").replace('"', ""))
+            .unwrap_or_else(|| "Linux".into());
 
-    let session_type = std::env::var("XDG_SESSION_TYPE").unwrap_or_else(|_| "unknown".into());
+        let session_type = std::env::var("XDG_SESSION_TYPE").unwrap_or_else(|_| "unknown".into());
 
-    Ok(DiagnosticChecks {
-        uinput_writable,
-        uhid_writable,
-        in_input_group,
-        udev_rule_exists,
-        modules_load_exists,
-        bluetooth_active: bt_status,
-        os_name,
-        session_type,
-    })
+        Ok(DiagnosticChecks {
+            uinput_writable,
+            uhid_writable,
+            in_input_group,
+            udev_rule_exists,
+            modules_load_exists,
+            bluetooth_active: bt_status,
+            os_name,
+            session_type,
+        })
+    }
 }
 
 #[tauri::command]

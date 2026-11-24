@@ -12,6 +12,7 @@ pub enum FirewallKind {
     Ufw,
     Firewalld,
     Nftables,
+    WindowsFirewall,
     None,
 }
 
@@ -24,50 +25,72 @@ pub struct FirewallRecommendation {
 
 /// Detects system firewall and generates recommendation with exact commands.
 pub fn detect_firewall_commands(udp_port: u16) -> FirewallRecommendation {
-    // 1. Check ufw
-    if which_cmd("ufw") && is_systemd_or_cmd_active("ufw") {
+    #[cfg(target_os = "windows")]
+    {
         return FirewallRecommendation {
-            firewall: FirewallKind::Ufw,
-            description: "UFW (Uncomplicated Firewall) detected".into(),
+            firewall: FirewallKind::WindowsFirewall,
+            description: "Windows Defender Firewall detected".into(),
             commands: vec![
-                format!("sudo ufw allow {}/udp comment 'Padly Gamepad UDP'", udp_port),
-                "sudo ufw allow 5353/udp comment 'mDNS Discovery'".into(),
-                "sudo ufw reload".into(),
+                format!(
+                    "netsh advfirewall firewall add rule name=\"Padly Gamepad UDP\" dir=in action=allow protocol=UDP localport={}",
+                    udp_port
+                ),
+                format!(
+                    "netsh advfirewall firewall add rule name=\"Padly Gamepad TCP\" dir=in action=allow protocol=TCP localport={}",
+                    udp_port + 1
+                ),
+                "netsh advfirewall firewall add rule name=\"Padly mDNS Discovery\" dir=in action=allow protocol=UDP localport=5353".into(),
             ],
         };
     }
 
-    // 2. Check firewalld
-    if which_cmd("firewall-cmd") && is_systemd_or_cmd_active("firewalld") {
-        return FirewallRecommendation {
-            firewall: FirewallKind::Firewalld,
-            description: "firewalld detected".into(),
-            commands: vec![
-                format!("sudo firewall-cmd --permanent --add-port={}/udp", udp_port),
-                "sudo firewall-cmd --permanent --add-service=mdns".into(),
-                "sudo firewall-cmd --reload".into(),
-            ],
-        };
-    }
+    #[cfg(not(target_os = "windows"))]
+    {
+        // 1. Check ufw
+        if which_cmd("ufw") && is_systemd_or_cmd_active("ufw") {
+            return FirewallRecommendation {
+                firewall: FirewallKind::Ufw,
+                description: "UFW (Uncomplicated Firewall) detected".into(),
+                commands: vec![
+                    format!("sudo ufw allow {}/udp comment 'Padly Gamepad UDP'", udp_port),
+                    "sudo ufw allow 5353/udp comment 'mDNS Discovery'".into(),
+                    "sudo ufw reload".into(),
+                ],
+            };
+        }
 
-    // 3. Check nftables
-    if which_cmd("nft") {
-        return FirewallRecommendation {
-            firewall: FirewallKind::Nftables,
-            description: "nftables detected".into(),
-            commands: vec![
-                format!("sudo nft add rule inet filter input udp dport {} accept", udp_port),
-                "sudo nft add rule inet filter input udp dport 5353 accept".into(),
-            ],
-        };
-    }
+        // 2. Check firewalld
+        if which_cmd("firewall-cmd") && is_systemd_or_cmd_active("firewalld") {
+            return FirewallRecommendation {
+                firewall: FirewallKind::Firewalld,
+                description: "firewalld detected".into(),
+                commands: vec![
+                    format!("sudo firewall-cmd --permanent --add-port={}/udp", udp_port),
+                    "sudo firewall-cmd --permanent --add-service=mdns".into(),
+                    "sudo firewall-cmd --reload".into(),
+                ],
+            };
+        }
 
-    FirewallRecommendation {
-        firewall: FirewallKind::None,
-        description: "No active firewall detected or rules manage manually".into(),
-        commands: vec![
-            format!("# Ensure inbound UDP {} and UDP 5353 are allowed through your network firewall.", udp_port),
-        ],
+        // 3. Check nftables
+        if which_cmd("nft") {
+            return FirewallRecommendation {
+                firewall: FirewallKind::Nftables,
+                description: "nftables detected".into(),
+                commands: vec![
+                    format!("sudo nft add rule inet filter input udp dport {} accept", udp_port),
+                    "sudo nft add rule inet filter input udp dport 5353 accept".into(),
+                ],
+            };
+        }
+
+        FirewallRecommendation {
+            firewall: FirewallKind::None,
+            description: "No active firewall detected or rules manage manually".into(),
+            commands: vec![
+                format!("# Ensure inbound UDP {} and UDP 5353 are allowed through your network firewall.", udp_port),
+            ],
+        }
     }
 }
 

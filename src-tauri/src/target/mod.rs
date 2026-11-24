@@ -13,6 +13,16 @@ pub mod mouse;
 #[cfg(target_os = "linux")]
 pub mod xbox360;
 
+#[cfg(target_os = "windows")]
+pub mod windows_input;
+#[cfg(target_os = "windows")]
+pub mod windows_vigem;
+
+#[cfg(target_os = "windows")]
+pub use windows_input as mouse;
+#[cfg(target_os = "windows")]
+pub use windows_input as keyboard;
+
 /// Controller target type.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum TargetKind {

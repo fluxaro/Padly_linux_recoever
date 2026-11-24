@@ -47,3 +47,22 @@ zeroize = { version = "1.9.2", features = ["derive"] }
 bluer = { version = "0.17.4", features = ["bluetoothd", "rfcomm"] }
 evdev = "0.13.2"
 uhid-virt = "0.0.8"
+
+[target.'cfg(target_os = "windows")'.dependencies]
+vigem-client = { version = "0.1.4", features = ["unstable_ds4", "unstable_xtarget_notification"] }
+windows-sys = { version = "0.61.2", features = [
+    "Win32_Foundation",
+    "Win32_UI_Input_KeyboardAndMouse",
+    "Win32_UI_WindowsAndMessaging",
+    "Win32_Networking_WinSock",
+    "Win32_Devices_Bluetooth",
+    "Win32_System_Ioctl",
+    "Win32_System_IO",
+    "Win32_Storage_FileSystem"
+] }
+windows = { version = "0.62.2", features = [
+    "Win32_Foundation",
+    "Win32_System_Com",
+    "Win32_Media_Audio",
+    "Win32_Media_Audio_Endpoints"
+] }
