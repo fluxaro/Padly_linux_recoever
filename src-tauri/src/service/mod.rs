@@ -5,6 +5,7 @@
 //! - "v1.1 additions": Watchdog rules and SYSTEM / PC_INFO messages
 
 pub mod session;
+pub mod adb;
 #[cfg(target_os = "linux")]
 pub mod system;
 #[cfg(target_os = "windows")]

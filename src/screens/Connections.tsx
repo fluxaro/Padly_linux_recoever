@@ -1,6 +1,6 @@
 import React, { useState, useEffect } from "react";
 import { invoke } from "@tauri-apps/api/core";
-import { NetworkInterface, FirewallRecommendation, DiagnosticChecks, AppSettings } from "../types";
+import { NetworkInterface, FirewallRecommendation, DiagnosticChecks, AppSettings, AdbStatus } from "../types";
 
 interface ConnectionsProps {
   onShowToast: (msg: string) => void;
@@ -11,13 +11,31 @@ export const Connections: React.FC<ConnectionsProps> = ({ onShowToast }) => {
   const [settings, setSettings] = useState<AppSettings | null>(null);
   const [firewall, setFirewall] = useState<FirewallRecommendation | null>(null);
   const [diagnostics, setDiagnostics] = useState<DiagnosticChecks | null>(null);
+  const [adbStatus, setAdbStatus] = useState<AdbStatus | null>(null);
 
   useEffect(() => {
     invoke<NetworkInterface[]>("list_interfaces").then(setInterfaces).catch(console.error);
     invoke<AppSettings>("get_settings").then(setSettings).catch(console.error);
     invoke<FirewallRecommendation>("open_firewall_help").then(setFirewall).catch(console.error);
     invoke<DiagnosticChecks>("get_diagnostics").then(setDiagnostics).catch(console.error);
+
+    const checkAdb = () => {
+      invoke<AdbStatus>("get_adb_status").then(setAdbStatus).catch(console.error);
+    };
+    checkAdb();
+    const interval = setInterval(checkAdb, 3000);
+    return () => clearInterval(interval);
   }, []);
+
+  const handleForceReverse = async () => {
+    try {
+      const res = await invoke<AdbStatus>("retry_adb_reverse");
+      setAdbStatus(res);
+      onShowToast("ADB reverse tunnel activated successfully!");
+    } catch (e) {
+      onShowToast(`ADB reverse failed: ${e}`);
+    }
+  };
 
   const copyAdbCommand = () => {
     const cmd = `adb reverse tcp:${settings?.tcp_port || 47821} tcp:${settings?.tcp_port || 47821}`;
@@ -90,17 +108,64 @@ export const Connections: React.FC<ConnectionsProps> = ({ onShowToast }) => {
               <span style={{ color: "var(--text-muted)", fontSize: "12px" }}>Listening Port:</span>
               <strong style={{ fontSize: "13px" }}>127.0.0.1:{settings?.tcp_port || 47821} TCP</strong>
             </div>
+
+            {/* Live ADB Watcher Status */}
+            <div
+              style={{
+                background: "var(--bg-input)",
+                padding: "8px 10px",
+                borderRadius: "var(--radius-sm)",
+                display: "flex",
+                flexDirection: "column",
+                gap: "4px",
+                fontSize: "12px",
+              }}
+            >
+              <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center" }}>
+                <span style={{ color: "var(--text-muted)" }}>Auto-ADB Status:</span>
+                {adbStatus?.reverseActive ? (
+                  <span style={{ color: "var(--success)", fontWeight: 600 }}>● Active (0.1ms wire)</span>
+                ) : adbStatus?.deviceConnected ? (
+                  <span style={{ color: "var(--accent)", fontWeight: 600 }}>● Device Connected</span>
+                ) : adbStatus?.available ? (
+                  <span style={{ color: "var(--text-muted)" }}>Ready (No Device)</span>
+                ) : (
+                  <span style={{ color: "var(--danger)" }}>ADB Not Found</span>
+                )}
+              </div>
+              {adbStatus?.deviceSerial && (
+                <div style={{ fontSize: "11px", color: "var(--text-secondary)" }}>
+                  Device: <span style={{ fontFamily: "monospace", color: "var(--accent)" }}>{adbStatus.deviceSerial}</span>
+                </div>
+              )}
+              {adbStatus?.lastError && (
+                <div style={{ fontSize: "11px", color: "var(--danger)" }}>
+                  Error: {adbStatus.lastError}
+                </div>
+              )}
+            </div>
+
             <div style={{ fontSize: "12px", color: "var(--text-secondary)" }}>
-              For zero-jitter wired gameplay, connect phone via USB and run ADB reverse:
+              Wired zero-jitter gameplay via ADB reverse port forwarding:
             </div>
             <div className="code-box" style={{ fontSize: "11px", padding: "8px 10px" }}>
               <span>adb reverse tcp:{settings?.tcp_port || 47821} tcp:{settings?.tcp_port || 47821}</span>
             </div>
-            <button className="btn-secondary" style={{ padding: "6px 12px", fontSize: "12px" }} onClick={copyAdbCommand}>
-              📋 Copy ADB Command
-            </button>
+            <div style={{ display: "flex", gap: "8px" }}>
+              <button className="btn-secondary" style={{ flex: 1, padding: "6px 12px", fontSize: "12px" }} onClick={copyAdbCommand}>
+                📋 Copy Command
+              </button>
+              <button
+                className="btn-primary"
+                style={{ flex: 1, padding: "6px 12px", fontSize: "12px" }}
+                onClick={handleForceReverse}
+                disabled={!adbStatus?.available}
+              >
+                🔄 Force Reverse
+              </button>
+            </div>
             <div style={{ fontSize: "11px", color: "var(--text-muted)" }}>
-              Also supports Android USB Ethernet / Tethering.
+              Also supports Android USB Ethernet / Tethering automatically.
             </div>
           </div>
         </div>

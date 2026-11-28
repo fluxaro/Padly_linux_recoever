@@ -63,6 +63,14 @@ export interface FirewallRecommendation {
   description: string;
 }
 
+export interface AdbStatus {
+  available: boolean;
+  deviceConnected: boolean;
+  deviceSerial: string | null;
+  reverseActive: boolean;
+  lastError: string | null;
+}
+
 export interface RumbleEvent {
   strong: number;
   weak: number;

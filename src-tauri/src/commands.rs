@@ -62,6 +62,7 @@ pub struct AppState {
     pub status: Arc<RwLock<AppStatus>>,
     pub cmd_tx: mpsc::Sender<SessionCommand>,
     pub log_buffer: Arc<std::sync::Mutex<Vec<String>>>,
+    pub adb_watcher: Arc<crate::service::adb::AdbWatcher>,
 }
 
 #[tauri::command]
@@ -350,4 +351,15 @@ pub async fn get_diagnostics() -> Result<DiagnosticChecks, String> {
 pub async fn release_all_inputs(state: State<'_, AppState>) -> Result<(), String> {
     let _ = state.cmd_tx.send(SessionCommand::Disconnect).await;
     Ok(())
+}
+
+#[tauri::command]
+pub async fn get_adb_status(state: State<'_, AppState>) -> Result<crate::service::adb::AdbStatus, String> {
+    let s = state.adb_watcher.poll_and_update().await;
+    Ok(s)
+}
+
+#[tauri::command]
+pub async fn retry_adb_reverse(state: State<'_, AppState>) -> Result<crate::service::adb::AdbStatus, String> {
+    state.adb_watcher.force_reverse().await
 }

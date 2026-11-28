@@ -209,6 +209,9 @@ pub fn run() {
                 }
             });
 
+            let adb_watcher = Arc::new(service::adb::AdbWatcher::new(transport::tcp::DEFAULT_TCP_PORT));
+            adb_watcher.clone().start_watcher();
+
             // AppState registration
             app.manage(AppState {
                 store: store.clone(),
@@ -218,6 +221,7 @@ pub fn run() {
                 status: status_lock,
                 cmd_tx: cmd_tx.clone(),
                 log_buffer,
+                adb_watcher,
             });
 
             // Tray menu: Show, Release all inputs, Target Submenu, Quit
@@ -315,6 +319,8 @@ pub fn run() {
             open_firewall_help,
             get_diagnostics,
             release_all_inputs,
+            get_adb_status,
+            retry_adb_reverse,
         ])
         .run(tauri::generate_context!())
         .expect("error while running padly application");
