@@ -3,7 +3,7 @@
 //! Default port: 47820.
 //! Each UDP datagram is exactly one wire frame.
 
-use super::{FrameSender, IncomingFrame, PeerEndpoint, TransportKind};
+use super::{BufferPool, FrameSender, IncomingFrame, PeerEndpoint, TransportKind};
 use std::io;
 use std::sync::Arc;
 use tokio::net::UdpSocket;
@@ -45,6 +45,15 @@ pub async fn start_udp_transport(
     bind_port: u16,
     frame_tx: mpsc::Sender<IncomingFrame>,
 ) -> io::Result<Arc<UdpFrameSender>> {
+    start_udp_transport_with_pool(bind_port, frame_tx, BufferPool::new(32)).await
+}
+
+/// Starts listening on UDP socket with a provided `BufferPool`.
+pub async fn start_udp_transport_with_pool(
+    bind_port: u16,
+    frame_tx: mpsc::Sender<IncomingFrame>,
+    pool: BufferPool,
+) -> io::Result<Arc<UdpFrameSender>> {
     let bind_addr = format!("0.0.0.0:{}", bind_port);
     let socket = Arc::new(UdpSocket::bind(&bind_addr).await?);
     tracing::info!(addr = %bind_addr, "UDP transport listening");
@@ -59,10 +68,12 @@ pub async fn start_udp_transport(
         loop {
             match reader_socket.recv_from(&mut buf).await {
                 Ok((len, peer_addr)) => {
+                    let mut bytes = pool.acquire();
+                    bytes.extend_from_slice(&buf[..len]);
                     let frame = IncomingFrame {
                         transport_kind: TransportKind::Udp,
                         peer: PeerEndpoint::Socket(peer_addr),
-                        bytes: buf[..len].to_vec(),
+                        bytes,
                     };
                     if frame_tx.send(frame).await.is_err() {
                         tracing::debug!("UDP frame receiver closed, shutting down reader");

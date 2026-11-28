@@ -127,12 +127,15 @@ fn run_headless() {
             ui_tx,
         );
 
+        let buffer_pool = session_manager.buffer_pool.clone();
+
         // Start UDP and TCP transports
         let udp_frame_tx = frame_tx.clone();
         let (udp_raw_tx, mut udp_raw_rx) = tokio::sync::mpsc::channel(64);
-        if let Ok(udp_sender) = padly_lib::transport::udp::start_udp_transport(
+        if let Ok(udp_sender) = padly_lib::transport::udp::start_udp_transport_with_pool(
             padly_lib::transport::udp::DEFAULT_UDP_PORT,
             udp_raw_tx,
+            buffer_pool,
         ).await {
             let sender = udp_sender.clone();
             tokio::spawn(async move {

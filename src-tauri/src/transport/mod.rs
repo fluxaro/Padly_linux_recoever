@@ -6,6 +6,7 @@
 use std::fmt;
 use std::io;
 use std::net::SocketAddr;
+use std::sync::{Arc, Mutex};
 use tokio::sync::mpsc;
 
 pub mod bluetooth;
@@ -82,5 +83,44 @@ impl FrameSender for ChannelFrameSender {
         self.tx
             .send((peer.clone(), frame.to_vec()))
             .map_err(|e| io::Error::new(io::ErrorKind::BrokenPipe, e.to_string()))
+    }
+}
+
+/// Pre-allocated reusable buffer pool to eliminate heap allocations in the frame stream.
+#[derive(Clone, Default)]
+pub struct BufferPool {
+    pool: Arc<Mutex<Vec<Vec<u8>>>>,
+}
+
+impl BufferPool {
+    pub fn new(initial_capacity: usize) -> Self {
+        let buffers = (0..initial_capacity)
+            .map(|_| Vec::with_capacity(2048))
+            .collect();
+        Self {
+            pool: Arc::new(Mutex::new(buffers)),
+        }
+    }
+
+    /// Acquires a cleared buffer from the pool, or allocates a new one if empty.
+    pub fn acquire(&self) -> Vec<u8> {
+        if let Ok(mut lock) = self.pool.lock()
+            && let Some(mut buf) = lock.pop()
+        {
+            buf.clear();
+            return buf;
+        }
+        Vec::with_capacity(2048)
+    }
+
+    /// Recycles a buffer back into the pool.
+    pub fn release(&self, mut buf: Vec<u8>) {
+        if buf.capacity() >= 2048
+            && let Ok(mut lock) = self.pool.lock()
+            && lock.len() < 128
+        {
+            buf.clear();
+            lock.push(buf);
+        }
     }
 }

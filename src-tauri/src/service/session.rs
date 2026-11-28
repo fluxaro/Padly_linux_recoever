@@ -86,6 +86,73 @@ pub struct ActiveSession {
 pub enum SessionCommand {
     SetTarget(TargetKind),
     Disconnect,
+    SetSmoothing(bool),
+}
+
+/// Adaptive stick smoother to counteract Wi-Fi micro-jitter without adding twitch lag.
+#[derive(Debug, Clone, Default)]
+pub struct StickSmoother {
+    pub enabled: bool,
+    last_lx: f32,
+    last_ly: f32,
+    last_rx: f32,
+    last_ry: f32,
+    has_prev: bool,
+}
+
+impl StickSmoother {
+    pub fn new(enabled: bool) -> Self {
+        Self {
+            enabled,
+            ..Default::default()
+        }
+    }
+
+    pub fn set_enabled(&mut self, enabled: bool) {
+        self.enabled = enabled;
+        if !enabled {
+            self.has_prev = false;
+        }
+    }
+
+    pub fn reset(&mut self) {
+        self.has_prev = false;
+    }
+
+    pub fn filter(&mut self, lx: i16, ly: i16, rx: i16, ry: i16) -> (i16, i16, i16, i16) {
+        if !self.enabled {
+            return (lx, ly, rx, ry);
+        }
+
+        if !self.has_prev {
+            self.last_lx = lx as f32;
+            self.last_ly = ly as f32;
+            self.last_rx = rx as f32;
+            self.last_ry = ry as f32;
+            self.has_prev = true;
+            return (lx, ly, rx, ry);
+        }
+
+        // Fast-flick threshold: if user makes a quick twitch (> 8000 units in one frame), snap immediately
+        let filter_axis = |cur: i16, prev: &mut f32| -> i16 {
+            let cur_f = cur as f32;
+            let diff = (cur_f - *prev).abs();
+            if diff > 8000.0 {
+                *prev = cur_f;
+                cur
+            } else {
+                *prev = 0.82 * cur_f + 0.18 * *prev;
+                prev.round().clamp(-32768.0, 32767.0) as i16
+            }
+        };
+
+        (
+            filter_axis(lx, &mut self.last_lx),
+            filter_axis(ly, &mut self.last_ly),
+            filter_axis(rx, &mut self.last_rx),
+            filter_axis(ry, &mut self.last_ry),
+        )
+    }
 }
 
 /// Checks wrapping seq: returns true if incoming `seq` is newer than `last`.
@@ -106,6 +173,8 @@ pub struct SessionManager<R: PairingRegistry> {
     ui_tx: broadcast::Sender<UiSessionEvent>,
     // Rate limit handshakes: IP/Peer -> last handshake time
     handshake_rate_limit: HashMap<String, Instant>,
+    pub smoother: StickSmoother,
+    pub buffer_pool: crate::transport::BufferPool,
 }
 
 #[allow(clippy::too_many_arguments)]
@@ -130,11 +199,14 @@ impl<R: PairingRegistry> SessionManager<R> {
             system,
             ui_tx,
             handshake_rate_limit: HashMap::new(),
+            smoother: StickSmoother::new(true),
+            buffer_pool: crate::transport::BufferPool::new(32),
         }
     }
 
     /// Releases all inputs across all targets (gamepad, mouse, keyboard).
     pub fn release_all_inputs(&mut self) {
+        self.smoother.reset();
         let _ = self.target.release_all();
         if let Some(m) = &self.mouse {
             let _ = m.release_all();
@@ -207,6 +279,9 @@ impl<R: PairingRegistry> SessionManager<R> {
                                 self.release_all_inputs();
                                 let _ = self.ui_tx.send(UiSessionEvent::SessionEnded);
                             }
+                        }
+                        SessionCommand::SetSmoothing(enabled) => {
+                            self.smoother.set_enabled(enabled);
                         }
                     }
                 }
@@ -289,6 +364,7 @@ impl<R: PairingRegistry> SessionManager<R> {
         active_session: &mut Option<ActiveSession>,
     ) {
         if frame.bytes.is_empty() {
+            self.buffer_pool.release(frame.bytes);
             return;
         }
 
@@ -300,7 +376,9 @@ impl<R: PairingRegistry> SessionManager<R> {
             0x02 => {
                 self.handle_session_frame(frame, active_session).await;
             }
-            _ => {}
+            _ => {
+                self.buffer_pool.release(frame.bytes);
+            }
         }
     }
 
@@ -406,30 +484,36 @@ impl<R: PairingRegistry> SessionManager<R> {
 
     async fn handle_session_frame(
         &mut self,
-        frame: IncomingFrame,
+        mut frame: IncomingFrame,
         active_session: &mut Option<ActiveSession>,
     ) {
         let session = match active_session {
             Some(s) => s,
-            None => return,
-        };
-
-        if session.peer != frame.peer {
-            return;
-        }
-
-        let plain = match session.cipher.open(&frame.bytes) {
-            Some(p) => p,
             None => {
-                tracing::debug!("Failed to decrypt or authenticate session frame");
+                self.buffer_pool.release(frame.bytes);
                 return;
             }
         };
 
-        let message = match Message::decode(&plain) {
+        if session.peer != frame.peer {
+            self.buffer_pool.release(frame.bytes);
+            return;
+        }
+
+        let plain = match session.cipher.open_in_place(&mut frame.bytes) {
+            Some(p) => p,
+            None => {
+                tracing::debug!("Failed to decrypt or authenticate session frame");
+                self.buffer_pool.release(frame.bytes);
+                return;
+            }
+        };
+
+        let message = match Message::decode(plain) {
             Ok(res) => res,
             Err(e) => {
                 tracing::debug!(error = %e, "Failed to decode session message");
+                self.buffer_pool.release(frame.bytes);
                 return;
             }
         };
@@ -448,14 +532,19 @@ impl<R: PairingRegistry> SessionManager<R> {
                 };
                 if accept {
                     session.last_state_seq = Some(seq);
-                    let ctrl_state = ControllerState::from(&state);
+                    let (slx, sly, srx, sry) = self.smoother.filter(state.lx, state.ly, state.rx, state.ry);
+                    let mut ctrl_state = ControllerState::from(&state);
+                    ctrl_state.lx = slx;
+                    ctrl_state.ly = sly;
+                    ctrl_state.rx = srx;
+                    ctrl_state.ry = sry;
                     let _ = self.target.apply(&ctrl_state);
                     let _ = self.ui_tx.send(UiSessionEvent::InputState {
                         buttons: state.buttons,
-                        lx: state.lx,
-                        ly: state.ly,
-                        rx: state.rx,
-                        ry: state.ry,
+                        lx: slx,
+                        ly: sly,
+                        rx: srx,
+                        ry: sry,
                         lt: state.lt,
                         rt: state.rt,
                         mouse_dx: 0,
@@ -550,6 +639,8 @@ impl<R: PairingRegistry> SessionManager<R> {
             }
             _ => {}
         }
+
+        self.buffer_pool.release(frame.bytes);
     }
 }
 
@@ -991,5 +1082,40 @@ mod tests {
 
         assert_eq!(active_session.as_ref().unwrap().phone_name, "Phone 2");
         assert!(*released_arc.lock().unwrap()); // Verified all inputs were released on session replacement!
+    }
+
+    #[test]
+    fn test_stick_smoother_behavior() {
+        let mut smoother = StickSmoother::new(true);
+
+        // First sample passes through
+        let (lx, ly, rx, ry) = smoother.filter(1000, -1000, 500, -500);
+        assert_eq!((lx, ly, rx, ry), (1000, -1000, 500, -500));
+
+        // Small jitter variation is smoothed via EMA (0.82 * cur + 0.18 * prev)
+        let (lx2, _, _, _) = smoother.filter(1100, -1000, 500, -500);
+        assert!(lx2 < 1100 && lx2 > 1000, "Smoothed lx: {}", lx2);
+
+        // Fast flick (> 8000 delta) snaps immediately without EMA lag
+        let (lx3, _, _, _) = smoother.filter(15000, -1000, 500, -500);
+        assert_eq!(lx3, 15000, "Fast flick snapped immediately");
+
+        // Disabling smoothing returns exact raw input
+        smoother.set_enabled(false);
+        let (lx4, _, _, _) = smoother.filter(15050, 0, 0, 0);
+        assert_eq!(lx4, 15050);
+    }
+
+    #[test]
+    fn test_crypto_open_in_place() {
+        let key = [42u8; 32];
+        let mut tx_cipher = SessionCipher::new(key);
+        let mut rx_cipher = PhoneSessionCipher::new(key);
+
+        let payload = b"zero-allocation-in-place-test-frame";
+        let mut wire = tx_cipher.seal(payload).expect("seal frame");
+
+        let plain = rx_cipher.open_in_place(&mut wire).expect("open in place");
+        assert_eq!(plain, payload);
     }
 }

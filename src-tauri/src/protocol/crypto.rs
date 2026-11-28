@@ -13,7 +13,7 @@
 
 use chacha20poly1305::{
     aead::{Aead, KeyInit, Payload},
-    ChaCha20Poly1305, Key, Nonce,
+    ChaCha20Poly1305, Key, Nonce, Tag,
 };
 use hkdf::Hkdf;
 use rand::RngCore;
@@ -230,6 +230,44 @@ impl SessionCipher {
             Err(_) => None,
         }
     }
+
+    /// In-place zero-allocation decryption of session frame.
+    /// Modifies `wire` in place and returns a slice to the decrypted plaintext.
+    #[allow(deprecated)]
+    pub fn open_in_place<'a>(&mut self, wire: &'a mut [u8]) -> Option<&'a [u8]> {
+        use chacha20poly1305::aead::AeadInPlace;
+
+        if wire.len() < 21 || wire[0] != 0x02 {
+            return None;
+        }
+
+        let counter = u32::from_le_bytes([wire[1], wire[2], wire[3], wire[4]]);
+
+        if self.last_recv_counter.is_some_and(|last| counter <= last) {
+            return None;
+        }
+
+        let mut nonce_bytes = [0u8; 12];
+        nonce_bytes[0] = 0; // direction phone->PC
+        nonce_bytes[4..8].copy_from_slice(&wire[1..5]);
+
+        let key = Key::from(self.key.0);
+        let cipher = ChaCha20Poly1305::new(&key);
+        let nonce = Nonce::from(nonce_bytes);
+
+        let payload_len = wire.len() - 16;
+        let (body, tag_slice) = wire.split_at_mut(payload_len);
+        let tag = Tag::try_from(&*tag_slice).ok()?;
+        let (aad, ciphertext) = body.split_at_mut(5);
+
+        match cipher.decrypt_in_place_detached(&nonce, aad, ciphertext, &tag) {
+            Ok(()) => {
+                self.last_recv_counter = Some(counter);
+                Some(&ciphertext[..])
+            }
+            Err(_) => None,
+        }
+    }
 }
 
 /// Symmetrical phone-side session cipher for testing and client emulation.
@@ -310,6 +348,44 @@ impl PhoneSessionCipher {
             Ok(plaintext) => {
                 self.last_recv_counter = Some(counter);
                 Some(plaintext)
+            }
+            Err(_) => None,
+        }
+    }
+
+    /// In-place zero-allocation decryption of session frame.
+    /// Modifies `wire` in place and returns a slice to the decrypted plaintext.
+    #[allow(deprecated)]
+    pub fn open_in_place<'a>(&mut self, wire: &'a mut [u8]) -> Option<&'a [u8]> {
+        use chacha20poly1305::aead::AeadInPlace;
+
+        if wire.len() < 21 || wire[0] != 0x02 {
+            return None;
+        }
+
+        let counter = u32::from_le_bytes([wire[1], wire[2], wire[3], wire[4]]);
+
+        if self.last_recv_counter.is_some_and(|last| counter <= last) {
+            return None;
+        }
+
+        let mut nonce_bytes = [0u8; 12];
+        nonce_bytes[0] = 1; // direction PC->phone
+        nonce_bytes[4..8].copy_from_slice(&wire[1..5]);
+
+        let key = Key::from(self.key.0);
+        let cipher = ChaCha20Poly1305::new(&key);
+        let nonce = Nonce::from(nonce_bytes);
+
+        let payload_len = wire.len() - 16;
+        let (body, tag_slice) = wire.split_at_mut(payload_len);
+        let tag = Tag::try_from(&*tag_slice).ok()?;
+        let (aad, ciphertext) = body.split_at_mut(5);
+
+        match cipher.decrypt_in_place_detached(&nonce, aad, ciphertext, &tag) {
+            Ok(()) => {
+                self.last_recv_counter = Some(counter);
+                Some(&ciphertext[..])
             }
             Err(_) => None,
         }
