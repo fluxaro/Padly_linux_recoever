@@ -29,7 +29,9 @@
     "targets": [
       "deb",
       "appimage",
-      "rpm"
+      "rpm",
+      "nsis",
+      "msi"
     ],
     "category": "Game",
     "shortDescription": "Low-latency virtual gamepad receiver for phone controllers",
@@ -41,6 +43,15 @@
       "icons/icon.icns",
       "icons/icon.ico"
     ],
+    "windows": {
+      "webviewInstallMode": {
+        "type": "downloadBootstrapper"
+      },
+      "nsis": {
+        "installMode": "currentUser"
+      },
+      "wix": {}
+    },
     "linux": {
       "deb": {
         "depends": [

@@ -6,14 +6,13 @@
 //! - Background volume watcher emitting changes.
 
 use crate::protocol::codec::system_actions;
+use crate::target::keyboard::DedicatedKeyboardWriter;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::Arc;
 use std::time::Duration;
 use tokio::sync::watch;
 use tokio::time::sleep;
 
-#[cfg(target_os = "windows")]
-use windows::core::Interface;
 #[cfg(target_os = "windows")]
 use windows::Win32::Media::Audio::Endpoints::IAudioEndpointVolume;
 #[cfg(target_os = "windows")]
@@ -22,110 +21,121 @@ use windows::Win32::Media::Audio::{
 };
 #[cfg(target_os = "windows")]
 use windows::Win32::System::Com::{
-    CoCreateInstance, CoInitializeEx, CoUninitialize, CLSCTX_ALL, COINIT_MULTITHREADED,
+    CoCreateInstance, CoInitializeEx, CLSCTX_ALL, COINIT_MULTITHREADED,
 };
 #[cfg(target_os = "windows")]
 use windows_sys::Win32::UI::Input::KeyboardAndMouse::{
-    SendInput, INPUT, INPUT_KEYBOARD, KEYBDINPUT, KEYEVENTF_KEYUP, VK_MEDIA_NEXT_TRACK,
-    VK_MEDIA_PLAY_PAUSE, VK_MEDIA_PREV_TRACK,
+    SendInput, INPUT, INPUT_KEYBOARD, KEYBDINPUT, KEYEVENTF_KEYUP,
 };
+
+/// Current PC audio status.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub struct AudioStatus {
+    pub volume: u8,
+    pub muted: bool,
+}
 
 /// Service managing system actions on Windows.
 pub struct SystemService {
-    volume_tx: watch::Sender<(u8, bool)>,
-    volume_rx: watch::Receiver<(u8, bool)>,
+    status_rx: watch::Receiver<AudioStatus>,
+    vol_tx: watch::Sender<Option<u8>>,
     watcher_shutdown: Arc<AtomicBool>,
 }
 
 impl SystemService {
-    pub fn new() -> Self {
+    pub fn new(
+        _keyboard: Option<Arc<DedicatedKeyboardWriter>>,
+        _ptt_key: u16,
+    ) -> (Self, watch::Receiver<AudioStatus>) {
         let (current_vol, current_mute) = get_windows_volume_and_mute().unwrap_or((50, false));
-        let (volume_tx, volume_rx) = watch::channel((current_vol, current_mute));
+        let initial_status = AudioStatus {
+            volume: current_vol,
+            muted: current_mute,
+        };
+        let (status_tx, status_rx) = watch::channel(initial_status);
+        let (vol_tx, mut vol_rx) = watch::channel::<Option<u8>>(None);
         let watcher_shutdown = Arc::new(AtomicBool::new(false));
 
+        // Coalesced volume setting worker
+        tokio::spawn(async move {
+            while vol_rx.changed().await.is_ok() {
+                let maybe_vol = *vol_rx.borrow_and_update();
+                if let Some(vol) = maybe_vol {
+                    tokio::task::spawn_blocking(move || {
+                        set_windows_volume(vol);
+                    })
+                    .await
+                    .ok();
+                }
+            }
+        });
+
+        // Background volume watcher polling every 500 ms
+        let status_tx_clone = status_tx.clone();
+        let shutdown_clone = Arc::clone(&watcher_shutdown);
+        tokio::spawn(async move {
+            let mut last_status = initial_status;
+            while !shutdown_clone.load(Ordering::Relaxed) {
+                sleep(Duration::from_millis(500)).await;
+                if let Some((vol, muted)) = get_windows_volume_and_mute() {
+                    let current = AudioStatus {
+                        volume: vol,
+                        muted,
+                    };
+                    if current != last_status {
+                        last_status = current;
+                        let _ = status_tx_clone.send(current);
+                    }
+                }
+            }
+        });
+
         let svc = Self {
-            volume_tx,
-            volume_rx,
+            status_rx: status_rx.clone(),
+            vol_tx,
             watcher_shutdown,
         };
 
-        svc.start_volume_watcher();
-        svc
+        (svc, status_rx)
     }
 
-    /// Subscribes to volume/mute state updates.
-    pub fn subscribe_volume(&self) -> watch::Receiver<(u8, bool)> {
-        self.volume_rx.clone()
+    pub fn audio_status(&self) -> AudioStatus {
+        *self.status_rx.borrow()
     }
 
     /// Handles incoming SYSTEM action packet.
-    pub fn handle_action(&self, action: u8, param: u8) {
+    pub fn handle_action(
+        &self,
+        action: u8,
+        param: u8,
+        _keyboard: Option<&DedicatedKeyboardWriter>,
+    ) {
         match action {
             system_actions::SET_VOLUME => {
                 let vol_pct = param.min(100);
-                set_windows_volume(vol_pct);
-                self.check_and_broadcast_volume();
+                let _ = self.vol_tx.send(Some(vol_pct));
             }
-            system_actions::MUTE_TOGGLE => {
+            system_actions::TOGGLE_MUTE => {
                 toggle_windows_mute();
-                self.check_and_broadcast_volume();
             }
-            system_actions::MEDIA_PLAY_PAUSE => {
-                send_windows_media_key(VK_MEDIA_PLAY_PAUSE);
+            system_actions::PLAY_PAUSE => {
+                send_windows_media_key(0xB3); // VK_MEDIA_PLAY_PAUSE
             }
-            system_actions::MEDIA_NEXT => {
-                send_windows_media_key(VK_MEDIA_NEXT_TRACK);
+            system_actions::NEXT => {
+                send_windows_media_key(0xB0); // VK_MEDIA_NEXT_TRACK
             }
-            system_actions::MEDIA_PREV => {
-                send_windows_media_key(VK_MEDIA_PREV_TRACK);
+            system_actions::PREV => {
+                send_windows_media_key(0xB1); // VK_MEDIA_PREV_TRACK
             }
-            system_actions::PUSH_TO_TALK_DOWN => {
+            system_actions::PUSH_TO_TALK => {
                 // Default Windows PTT: F13 (Scan code 0x64)
                 #[cfg(target_os = "windows")]
-                send_windows_scancode_key(0x64, false, true);
-            }
-            system_actions::PUSH_TO_TALK_UP => {
-                #[cfg(target_os = "windows")]
-                send_windows_scancode_key(0x64, false, false);
+                send_windows_scancode_key(0x64, false, param != 0);
             }
             _ => {
                 tracing::debug!(action = action, param = param, "Unknown system action ignored");
             }
         }
-    }
-
-    fn check_and_broadcast_volume(&self) {
-        if let Some((vol, mute)) = get_windows_volume_and_mute() {
-            let _ = self.volume_tx.send_if_modified(|cur| {
-                if *cur != (vol, mute) {
-                    *cur = (vol, mute);
-                    true
-                } else {
-                    false
-                }
-            });
-        }
-    }
-
-    fn start_volume_watcher(&self) {
-        let tx = self.volume_tx.clone();
-        let shutdown = Arc::clone(&self.watcher_shutdown);
-
-        tokio::spawn(async move {
-            while !shutdown.load(Ordering::Relaxed) {
-                sleep(Duration::from_millis(500)).await;
-                if let Some((vol, mute)) = get_windows_volume_and_mute() {
-                    let _ = tx.send_if_modified(|cur| {
-                        if *cur != (vol, mute) {
-                            *cur = (vol, mute);
-                            true
-                        } else {
-                            false
-                        }
-                    });
-                }
-            }
-        });
     }
 }
 

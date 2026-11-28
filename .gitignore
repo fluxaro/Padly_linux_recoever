@@ -1,6 +1,6 @@
-target/
-**/target/
-src-tauri/target/
+/target/
+/src-tauri/target/
+/tools/mock-phone/target/
 node_modules/
 dist/
 dist-ssr/

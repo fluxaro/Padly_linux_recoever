@@ -658,7 +658,10 @@ mod tests {
         });
 
         let (ui_tx, _ui_rx) = broadcast::channel(16);
+        #[cfg(target_os = "linux")]
         let (audio_service, _audio_rx) = SystemService::new(None, evdev::KeyCode::KEY_F13);
+        #[cfg(not(target_os = "linux"))]
+        let (audio_service, _audio_rx) = SystemService::new(None, 0x64);
 
         let target = Box::new(MockTarget::default());
         let mut mgr = SessionManager::new(
@@ -737,7 +740,10 @@ mod tests {
         });
 
         let (ui_tx, _ui_rx) = broadcast::channel(16);
+        #[cfg(target_os = "linux")]
         let (audio_service, _audio_rx) = SystemService::new(None, evdev::KeyCode::KEY_F13);
+        #[cfg(not(target_os = "linux"))]
+        let (audio_service, _audio_rx) = SystemService::new(None, 0x64);
 
         let states_arc = Arc::new(Mutex::new(Vec::new()));
         let mock_target = MockTarget {
@@ -917,7 +923,10 @@ mod tests {
         });
 
         let (ui_tx, _ui_rx) = broadcast::channel(16);
+        #[cfg(target_os = "linux")]
         let (audio_service, _audio_rx) = SystemService::new(None, evdev::KeyCode::KEY_F13);
+        #[cfg(not(target_os = "linux"))]
+        let (audio_service, _audio_rx) = SystemService::new(None, 0x64);
 
         let released_arc = Arc::new(Mutex::new(false));
         let mock_target = MockTarget {

@@ -63,4 +63,12 @@ impl StreamDeframer {
         self.buffer.drain(0..total_needed);
         Ok(Some(frame))
     }
+
+    pub fn is_empty(&self) -> bool {
+        self.buffer.is_empty()
+    }
+
+    pub fn buffer_len(&self) -> usize {
+        self.buffer.len()
+    }
 }

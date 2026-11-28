@@ -518,10 +518,10 @@ impl DualShock4Target {
                             }
                             OutputEvent::Output { data } => {
                                 tracing::trace!(len = data.len(), "Received UHID Output Report");
-                                if let Some(rumble) = DualShock4Mapper::parse_output_report(&data) {
-                                    if let Ok(mut lock) = rumble_clone.lock() {
-                                        *lock = Some(rumble);
-                                    }
+                                if let Some(rumble) = DualShock4Mapper::parse_output_report(&data)
+                                    && let Ok(mut lock) = rumble_clone.lock()
+                                {
+                                    *lock = Some(rumble);
                                 }
                             }
                             OutputEvent::Start { .. } | OutputEvent::Open => {

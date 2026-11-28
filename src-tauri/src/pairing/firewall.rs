@@ -94,6 +94,7 @@ pub fn detect_firewall_commands(udp_port: u16) -> FirewallRecommendation {
     }
 }
 
+#[cfg(not(target_os = "windows"))]
 fn which_cmd(name: &str) -> bool {
     Command::new("which")
         .arg(name)
@@ -102,6 +103,7 @@ fn which_cmd(name: &str) -> bool {
         .unwrap_or(false)
 }
 
+#[cfg(not(target_os = "windows"))]
 fn is_systemd_or_cmd_active(service: &str) -> bool {
     Command::new("systemctl")
         .args(["is-active", "--quiet", service])

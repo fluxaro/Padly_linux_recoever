@@ -177,11 +177,15 @@ async fn run_udp_client(
     }
 
     println!("Waiting for HELLO_ACK...");
-    let n = tokio::time::timeout(Duration::from_secs(3), socket.recv(&mut buf))
-        .await
-        .map_err(|_| "Handshake timed out waiting for HELLO_ACK")??;
+    let ack_wire = loop {
+        let n = tokio::time::timeout(Duration::from_secs(3), socket.recv(&mut buf))
+            .await
+            .map_err(|_| "Handshake timed out waiting for HELLO_ACK")??;
+        if n > 0 && buf[0] == 0x01 {
+            break &buf[..n];
+        }
+    };
 
-    let ack_wire = &buf[..n];
     let ack_plain = open_handshake(&config.key, ack_wire)
         .map_err(|_| "Failed to decrypt HELLO_ACK with pairing key")?;
 
